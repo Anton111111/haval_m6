@@ -1,0 +1,74 @@
+--- a/smali_classes5/com/nforetek/bt/stub/HfpStub.smali
++++ b/smali_classes5/com/nforetek/bt/stub/HfpStub.smali
+@@ -2662,6 +2662,45 @@
+     .line 604
++    :aa_top_try_start
++    sget-object v0, Lcom/nforetek/bt/stub/HfpStub;->mContext:Landroid/content/Context;
++
++    const-string v5, "com.andrerinas.headunitrevived"
++
++    invoke-static {v0, v5}, Lcom/nforetek/bt/util/Utils;->packageIsTop(Landroid/content/Context;Ljava/lang/String;)Z
++
++    move-result v0
++    :aa_top_try_end
++    .catch Ljava/lang/RuntimeException; {:aa_top_try_start .. :aa_top_try_end} :aa_top_failed
++
++    if-eqz v0, :aa_native_phone
++
++    invoke-static {}, Lcom/adayo/proxy/sourcemngproxy/Control/SrcMngSwitchProxy;->getInstance()Lcom/adayo/proxy/sourcemngproxy/Control/SrcMngSwitchProxy;
++
++    move-result-object v0
++
++    if-eqz v0, :cond_23
++
++    const-string v5, "ADAYO_SOURCE_ANDROID_AUTO_BT_PHONE"
++
++    const/4 v6, 0x1
++
++    invoke-virtual {v0, v5, v6}, Lcom/adayo/proxy/sourcemngproxy/Control/SrcMngSwitchProxy;->notifyServiceAudioChange(Ljava/lang/String;I)Z
++
++    move-result v5
++
++    sget-object v0, Lcom/nforetek/bt/stub/HfpStub;->TAG:Ljava/lang/String;
++
++    const-string v6, "AA foreground: request Android Auto HFP audio channel; skip native phone UI"
++
++    invoke-static {v0, v6}, Lcom/nforetek/bt/util/Utils;->iLog(Ljava/lang/String;Ljava/lang/String;)V
++
++    goto/16 :cond_23
++
++    :aa_top_failed
++    move-exception v0
++
++    :aa_native_phone
+     invoke-static {}, Lcom/adayo/proxy/sourcemngproxy/Control/SrcMngSwitchProxy;->getInstance()Lcom/adayo/proxy/sourcemngproxy/Control/SrcMngSwitchProxy;
+ 
+     move-result-object v0
+ 
+     .line 605
+
+--- a/smali_classes5/com/nforetek/bt/stub/HfpStub$1.smali
++++ b/smali_classes5/com/nforetek/bt/stub/HfpStub$1.smali
+@@ -90,6 +90,22 @@
+     invoke-static {v0, v1}, Lcom/nforetek/bt/util/Utils;->iLog(Ljava/lang/String;Ljava/lang/String;)V
+
+     .line 120
++    :aa_delayed_route_try_start
++    sget-object v0, Lcom/nforetek/bt/stub/HfpStub;->mContext:Landroid/content/Context;
++    const-string v1, "com.andrerinas.headunitrevived"
++    invoke-static {v0, v1}, Lcom/nforetek/bt/util/Utils;->packageIsTop(Landroid/content/Context;Ljava/lang/String;)Z
++    move-result v0
++    :aa_delayed_route_try_end
++    .catch Ljava/lang/RuntimeException; {:aa_delayed_route_try_start .. :aa_delayed_route_try_end} :aa_delayed_route_failed
++    if-eqz v0, :aa_delayed_route_continue
++    invoke-static {}, Lcom/nforetek/bt/stub/HfpStub;->access$000()Ljava/lang/String;
++    move-result-object v0
++    const-string v1, "AA foreground: skip delayed HFP transfer-to-phone"
++    invoke-static {v0, v1}, Lcom/nforetek/bt/util/Utils;->iLog(Ljava/lang/String;Ljava/lang/String;)V
++    goto :goto_1
++    :aa_delayed_route_failed
++    move-exception v0
++    :aa_delayed_route_continue
+     sget-boolean v0, Lcom/nforetek/bt/util/Competitor;->isAccOn:Z
+
+     if-eqz v0, :cond_0
