@@ -5,6 +5,8 @@
     <string name="mode_reset_dts_description">Временно отключает DTS и возвращает выбранный пользователем режим.</string>
     <string name="mode_theatre_full_car_title">DTS: Theatre / Весь салон</string>
     <string name="mode_theatre_full_car_description">Временно переключает Theatre и «Весь салон», затем возвращает исходный режим.</string>
+    <string name="mode_mid_eq_nudge_title">Эквалайзер: средние частоты -1/+1</string>
+    <string name="mode_mid_eq_nudge_description">Временно сдвигает средние частоты на 1 шаг назад и возвращает исходное значение. Если текущее значение 0, сдвигает на 1 шаг вперёд и возвращает обратно.</string>
     <string name="silent_mode_label">Тихий режим</string>
     <string name="silent_mode_description">Не показывать уведомление о результате после загрузки ГУ.</string>
     <string name="delay_label">Задержка после BOOT_COMPLETED, с</string>

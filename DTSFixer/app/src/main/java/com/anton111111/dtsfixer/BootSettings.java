@@ -28,7 +28,8 @@ final class BootSettings {
 
     enum Mode {
         RESET_DTS("reset_dts"),
-        THEATRE_FULL_CAR("theatre_full_car");
+        THEATRE_FULL_CAR("theatre_full_car"),
+        MID_EQ_NUDGE("mid_eq_nudge");
 
         final String value;
 
@@ -37,7 +38,13 @@ final class BootSettings {
         }
 
         static Mode fromValue(String value) {
-            return THEATRE_FULL_CAR.value.equals(value) ? THEATRE_FULL_CAR : RESET_DTS;
+            if (THEATRE_FULL_CAR.value.equals(value)) {
+                return THEATRE_FULL_CAR;
+            }
+            if (MID_EQ_NUDGE.value.equals(value)) {
+                return MID_EQ_NUDGE;
+            }
+            return RESET_DTS;
         }
     }
 }

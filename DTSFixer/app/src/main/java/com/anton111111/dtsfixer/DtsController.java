@@ -83,6 +83,23 @@ final class DtsController {
                 return switchModeAndRestore(binder, currentValue, "0", "Сброс DTS выполнен.");
             }
 
+            if (mode == BootSettings.Mode.MID_EQ_NUDGE) {
+                int currentLevel;
+                try {
+                    currentLevel = Integer.parseInt(currentValue);
+                } catch (NumberFormatException exception) {
+                    return Outcome.failure("Не удалось прочитать средние частоты эквалайзера: "
+                            + currentValue);
+                }
+
+                int temporaryLevel = currentLevel == 0 ? 1 : currentLevel - 1;
+                return switchModeAndRestore(
+                        binder,
+                        currentValue,
+                        String.valueOf(temporaryLevel),
+                        "Смещение средних частот эквалайзера выполнено.");
+            }
+
             String temporaryValue = "1".equals(currentValue) ? "8" : "1";
             return switchModeAndRestore(binder, currentValue, temporaryValue,
                     "Переключение DTS Theatre / Весь салон выполнено.");
