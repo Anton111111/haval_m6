@@ -1,138 +1,114 @@
-diff -ruN a/smali/com/adayo/service/sourcemngservice/Control/SrcMngAudioManage/SrcAudioManager.smali b/smali/com/adayo/service/sourcemngservice/Control/SrcMngAudioManage/SrcAudioManager.smali
---- a/smali/com/adayo/service/sourcemngservice/Control/SrcMngAudioManage/SrcAudioManager.smali
-+++ b/smali/com/adayo/service/sourcemngservice/Control/SrcMngAudioManage/SrcAudioManager.smali
-@@ -280,7 +280,125 @@
-     return-void
+diff -ruN a/smali/com/adayo/proxy/audio/AudioDspManager.smali b/smali/com/adayo/proxy/audio/AudioDspManager.smali
+--- a/smali/com/adayo/proxy/audio/AudioDspManager.smali
++++ b/smali/com/adayo/proxy/audio/AudioDspManager.smali
+@@ -1358,6 +1358,9 @@
+ 
+     move-result v0
+ 
++    # bye-bye-dts-fixer: после снятия mute вернуть входное усиление 22/24 (см. HavalDtsGain)
++    invoke-static {p1, v0}, Lcom/adayo/proxy/audio/HavalDtsGain;->afterSetMuteMode(II)V
++
+     return v0
  .end method
  
-+.method private static readDspValue([I)I
-+    .locals 1
- 
-+    if-eqz p0, :cond_0
+diff -ruN a/smali/com/adayo/proxy/audio/HavalDtsGain.smali b/smali/com/adayo/proxy/audio/HavalDtsGain.smali
+--- a/smali/com/adayo/proxy/audio/HavalDtsGain.smali
++++ b/smali/com/adayo/proxy/audio/HavalDtsGain.smali
+@@ -0,0 +1,97 @@
++.class final Lcom/adayo/proxy/audio/HavalDtsGain;
++.super Ljava/lang/Object;
++.source "HavalDtsGain.java"
 +
-+    array-length v0, p0
 +
-+    if-eqz v0, :cond_0
++# static fields
++.field private static final FM_ANALOG_GAIN:I = 0x18
 +
-+    const/4 v0, 0x0
++.field private static final MEDIA_DIGITAL_GAIN:I = 0x16
 +
-+    aget v0, p0, v0
 +
-+    return v0
++# direct methods
++.method private constructor <init>()V
++    .locals 0
 +
-+    :cond_0
-+    const/4 v0, -0x1
++    .line 19
++    invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 +
-+    return v0
++    .line 20
++    return-void
 +.end method
 +
-+.method private static restoreDtsInputGainAfterSwitch(I)V
-+    .locals 3
++.method static afterSetMuteMode(II)V
++    .locals 2
 +
-+    const/4 v2, 0x3
++    .line 23
++    if-nez p0, :cond_3
 +
-+    if-eq p0, v2, :cond_0
++    if-eqz p1, :cond_0
 +
-+    const/4 v0, 0x5
++    goto :goto_2
 +
-+    if-ne p0, v0, :cond_2
-+
++    .line 27
 +    :cond_0
 +    :try_start_0
-+    const-string v0, "persist.systemMuteStatus"
++    invoke-static {}, Lcom/adayo/proxy/audio/jni/YMU836;->jni_native_getSrcMode()[I
 +
-+    invoke-static {v0}, Landroid/os/SystemProperties;->get(Ljava/lang/String;)Ljava/lang/String;
++    move-result-object p0
 +
-+    move-result-object v0
++    .line 28
++    if-eqz p0, :cond_2
 +
-+    const-string v1, "ON"
++    array-length p1, p0
 +
-+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
++    if-eqz p1, :cond_2
 +
-+    move-result v0
++    const/4 p1, 0x0
 +
-+    if-nez v0, :cond_2
++    aget v0, p0, p1
 +
-+    invoke-static {}, Lcom/adayo/proxy/audio/AudioDspManager;->getShareDataManager()Lcom/adayo/proxy/audio/AudioDspManager;
++    const/4 v1, 0x1
 +
-+    move-result-object v0
++    if-lt v0, v1, :cond_2
 +
-+    if-eqz v0, :cond_2
++    aget p0, p0, p1
 +
-+    invoke-virtual {v0}, Lcom/adayo/proxy/audio/AudioDspManager;->getAudioChannel()[I
++    const/16 p1, 0xa
 +
-+    move-result-object v1
-+
-+    invoke-static {v1}, Lcom/adayo/service/sourcemngservice/Control/SrcMngAudioManage/SrcAudioManager;->readDspValue([I)I
-+
-+    move-result v1
-+
-+    if-ne v1, p0, :cond_2
-+
-+    invoke-virtual {v0}, Lcom/adayo/proxy/audio/AudioDspManager;->getMuteMode()[I
-+
-+    move-result-object v1
-+
-+    invoke-static {v1}, Lcom/adayo/service/sourcemngservice/Control/SrcMngAudioManage/SrcAudioManager;->readDspValue([I)I
-+
-+    move-result v1
-+
-+    if-nez v1, :cond_2
-+
-+    invoke-virtual {v0}, Lcom/adayo/proxy/audio/AudioDspManager;->getSrcMode()[I
-+
-+    move-result-object v1
-+
-+    invoke-static {v1}, Lcom/adayo/service/sourcemngservice/Control/SrcMngAudioManage/SrcAudioManager;->readDspValue([I)I
-+
-+    move-result v1
-+
-+    const/4 v2, 0x1
-+
-+    if-lt v1, v2, :cond_2
-+
-+    const/16 v2, 0xa
-+
-+    if-gt v1, v2, :cond_2
-+
-+    const/4 v2, 0x3
-+
-+    if-ne p0, v2, :cond_1
-+
-+    const/16 v1, 0x16
-+
-+    invoke-virtual {v0, v1}, Lcom/adayo/proxy/audio/AudioDspManager;->setDigitalInputGain(I)I
++    if-le p0, p1, :cond_1
 +
 +    goto :goto_0
 +
++    .line 31
 +    :cond_1
-+    const/16 v1, 0x18
++    const/16 p0, 0x16
 +
-+    invoke-virtual {v0, v1}, Lcom/adayo/proxy/audio/AudioDspManager;->setAnalogInputGain(I)I
++    invoke-static {p0}, Lcom/adayo/proxy/audio/jni/YMU836;->jni_native_setDigitalInputGain(I)I
++
++    .line 32
++    const/16 p0, 0x18
++
++    invoke-static {p0}, Lcom/adayo/proxy/audio/jni/YMU836;->jni_native_setAnalogInputGain(I)I
 +    :try_end_0
 +    .catch Ljava/lang/RuntimeException; {:try_start_0 .. :try_end_0} :catch_0
 +    .catch Ljava/lang/LinkageError; {:try_start_0 .. :try_end_0} :catch_0
 +
++    .line 35
++    goto :goto_1
++
++    .line 29
 +    :cond_2
 +    :goto_0
 +    return-void
 +
++    .line 33
 +    :catch_0
-+    move-exception v0
++    move-exception p0
 +
++    .line 36
++    :goto_1
++    return-void
++
++    .line 24
++    :cond_3
++    :goto_2
 +    return-void
 +.end method
-+
-+
- # virtual methods
- .method public declared-synchronized switchAudioChannel(I)Z
-     .locals 13
-@@ -612,6 +730,8 @@
- 
-     :goto_0
-     invoke-virtual {v0}, Lcom/adayo/service/sourcemngservice/Control/SrcMngSystemOperateMng;->unMuteChannel()V
-+
-+    invoke-static {p1}, Lcom/adayo/service/sourcemngservice/Control/SrcMngAudioManage/SrcAudioManager;->restoreDtsInputGainAfterSwitch(I)V
-     :try_end_6
-     .catchall {:try_start_6 .. :try_end_6} :catchall_1
- 

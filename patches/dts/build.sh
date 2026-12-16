@@ -8,13 +8,15 @@
 # Нужно положить стоковые APK прошивки Adayo 07.00 в original/ (в git они не попадают):
 #   original/AdayoSettingsService.apk   /system/app/AdayoSettingsService/AdayoSettingsService.apk
 #   original/SourceMngService.apk       /system/app/SourceMngService/SourceMngService.apk
+# и adb для Windows в adb/ (тоже не в git), он кладётся в zip для bye-bye-dts-fixer.bat:
+#   adb/adb.exe, adb/AdbWinApi.dll, adb/AdbWinUsbApi.dll   (Android SDK Platform Tools)
 #
 # Что делает: apktool d -r стокового APK, накладывает <имя>.patch (smali, patch --fuzz=0),
 # собирает classes.dex и подставляет его в копию стокового APK, затем zipalign и подпись
 # платформенным ключом (common/security или KEY_DIR).
 # Результат (в git тоже не попадает):
 #   apps/AdayoSettingsService.apk, apps/SourceMngService.apk
-#   dist/bye-bye-dts-fixer.zip    скрипты установки, install.txt и apps/
+#   dist/bye-bye-dts-fixer.zip    скрипты установки, dts_diag.sh, install.txt, apps/ и adb/
 #
 # java/ - исходник HavalColdBootAudio, из которого получен его smali в AdayoSettingsService.patch.
 set -euo pipefail
@@ -30,6 +32,12 @@ NAMES=(AdayoSettingsService SourceMngService)
 ORIGINAL_SHA256=(
     e0c1b2b898de2706c51f7535c9f54f317b0ece256e8bcf9bdf9bd67541d35551
     31302ab42ed03e1c69cb36891612b139d0934477354dca181c26a4be73ac03f7
+)
+ADB_FILES=(adb.exe AdbWinApi.dll AdbWinUsbApi.dll)
+ADB_SHA256=(
+    b4a6b455702684652cccf7b46258b29e653538904359a58fd4931cf3ef286b3f
+    c1d653030b4bde65d3e07e4d0b0979e17be56df1436cdd15528630f27808050d
+    0710e894d9b40f71a670c13c694079d564c92c1279da382cfe4850983aaebe1b
 )
 
 fail() { printf 'ОШИБКА: %s\n' "$*" >&2; exit 1; }
@@ -52,6 +60,11 @@ for i in 0 1; do
     original="$SCRIPT_DIR/original/${NAMES[$i]}.apk"
     [[ -f "$original" ]] || fail "Не найден стоковый APK: $original"
     [[ "$(sha "$original")" == "${ORIGINAL_SHA256[$i]}" ]] || fail "Неподдерживаемая версия стокового APK: $original"
+done
+for i in 0 1 2; do
+    file="$SCRIPT_DIR/adb/${ADB_FILES[$i]}"
+    [[ -f "$file" ]] || fail "Не найден файл adb для Windows: $file"
+    [[ "$(sha "$file")" == "${ADB_SHA256[$i]}" ]] || fail "Неизвестная версия файла adb: $file"
 done
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/bye-bye-dts-fixer.XXXXXX")"
@@ -93,10 +106,11 @@ PY
 done
 
 PACKAGE="$WORK/zip/bye-bye-dts-fixer"
-mkdir -p "$PACKAGE/apps" "$SCRIPT_DIR/dist"
-cp "$SCRIPT_DIR/bye-bye-dts-fixer.sh" "$SCRIPT_DIR/bye-bye-dts-fixer.bat" "$SCRIPT_DIR/install.txt" "$PACKAGE/"
-chmod +x "$PACKAGE/bye-bye-dts-fixer.sh"
+mkdir -p "$PACKAGE/apps" "$PACKAGE/adb" "$SCRIPT_DIR/dist"
+cp "$SCRIPT_DIR/bye-bye-dts-fixer.sh" "$SCRIPT_DIR/bye-bye-dts-fixer.bat" "$SCRIPT_DIR/install.txt" "$SCRIPT_DIR/dts_diag.sh" "$PACKAGE/"
+chmod +x "$PACKAGE/bye-bye-dts-fixer.sh" "$PACKAGE/dts_diag.sh"
 cp "$SCRIPT_DIR/apps/"*.apk "$PACKAGE/apps/"
+for file in "${ADB_FILES[@]}"; do cp "$SCRIPT_DIR/adb/$file" "$PACKAGE/adb/"; done
 rm -f "$SCRIPT_DIR/dist/bye-bye-dts-fixer.zip"
 (cd "$WORK/zip" && zip -qr -X "$SCRIPT_DIR/dist/bye-bye-dts-fixer.zip" bye-bye-dts-fixer)
 printf '\nГотово: %s\n' "$SCRIPT_DIR/dist/bye-bye-dts-fixer.zip"

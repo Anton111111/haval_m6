@@ -3,3 +3,5 @@ apps/
 dist/
 backups/
 diag/
+adb/
+.DS_Store

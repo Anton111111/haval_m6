@@ -31,6 +31,14 @@ echo bye-bye-dts-fixer: патч звука DTS для Haval M6 (Adayo 07.00)
 echo Автор: телеграм @Middlegear
 echo Соавтор: телеграм @TheManFromSaturn https://github.com/Anton111111
 echo.
+rem adb: from the ADB variable (path to adb.exe), else adb\adb.exe next to this script, else from PATH
+set "ADB_EXE="
+set "ADB_PATH="
+if defined ADB set "ADB_PATH=!ADB:"=!"
+if defined ADB_PATH if exist "!ADB_PATH!" if not exist "!ADB_PATH!\*" for %%F in ("!ADB_PATH!") do set "ADB_EXE=%%~fF"
+if not defined ADB if exist "!SCRIPT_DIR!adb\adb.exe" set "ADB_EXE=!SCRIPT_DIR!adb\adb.exe"
+if defined ADB_EXE for %%F in ("!ADB_EXE!") do set "PATH=%%~dpF;!PATH!"
+if defined ADB_EXE set "ADB=adb"
 if not defined ADB set "ADB=adb"
 set "ACTION=%~1"
 if not "%~2"=="" goto usage
@@ -45,10 +53,10 @@ set "COMP_1=sourcemng"
 set "PKG_1=com.adayo.service.sourcemngservice"
 set "APKNAME_1=SourceMngService.apk"
 rem Earlier patch builds (author's and ours): never saved as the original
-set "OLD_0= df3dddfde576321a420edceba6395aa4c8fa83b412d6daa8636424e5402262f8 4c926ef15911d50fc78042c613270d0035aa76ab29cbaf47ee0b407552915a10 b7521bd9ef2e5a7de4fb239404fc74e8f6ffbfef8c2e15f618d553cddcaf1071 198093a5dd988ada65ca0fcc98b39286082d531ae90f87b47c64c383726dd13e 475387949daf4d29431841278f85e25bd46ebc36d4f683d333f8f776a26e9ca6 e8bda56b98f1766ef4b41587890eed7cc3ff34254ed51d78eb8de07e75955119 "
-set "OLD_1= 26da0145268d3bd4bb90cdeeafbef818573a7506e6d79a9d358a379ab0cd107f 520a873fe9e28d8b0a44b95e0814dcaf5392fca500b65895d5b2d58e67ab5ef8 1187ca0045ed5fed497741842a64848850956d2a527068fe86d90e8f6af76215 c35efc99a0094ecc600ad0d64a799f7d5c0f17d4aa332ac6568a8dbabbc2361e 7c0e177b1e29679e2773ff2f844d3708c3d78f6e49cb88c0398a823aaa88b0c2 a09cddce12b1c41999c4bb504fe3fe6611d0139df602b07925b1711bc4158c15 47519cfe9b9281a55dcdb0ec99fcee5963b469dbb4a8532ef3fec55334160e54 "
+set "OLD_0= df3dddfde576321a420edceba6395aa4c8fa83b412d6daa8636424e5402262f8 4c926ef15911d50fc78042c613270d0035aa76ab29cbaf47ee0b407552915a10 b7521bd9ef2e5a7de4fb239404fc74e8f6ffbfef8c2e15f618d553cddcaf1071 198093a5dd988ada65ca0fcc98b39286082d531ae90f87b47c64c383726dd13e 475387949daf4d29431841278f85e25bd46ebc36d4f683d333f8f776a26e9ca6 e8bda56b98f1766ef4b41587890eed7cc3ff34254ed51d78eb8de07e75955119 d314a3d9a5aef355bb5956ee777bde61c25beb4554aa7f6df70c34dcc1820d28 6cd9e96c2e3c1cceeedf23fca311789d019793aa2fa3686d7c9465cc28710a4e "
+set "OLD_1= 26da0145268d3bd4bb90cdeeafbef818573a7506e6d79a9d358a379ab0cd107f 520a873fe9e28d8b0a44b95e0814dcaf5392fca500b65895d5b2d58e67ab5ef8 1187ca0045ed5fed497741842a64848850956d2a527068fe86d90e8f6af76215 c35efc99a0094ecc600ad0d64a799f7d5c0f17d4aa332ac6568a8dbabbc2361e 7c0e177b1e29679e2773ff2f844d3708c3d78f6e49cb88c0398a823aaa88b0c2 a09cddce12b1c41999c4bb504fe3fe6611d0139df602b07925b1711bc4158c15 47519cfe9b9281a55dcdb0ec99fcee5963b469dbb4a8532ef3fec55334160e54 b2f06e0c4f385031a1572593cbae04d0452f440d4370f0a98d7b1c3a1d152b42 "
 
-where %ADB% >nul 2>&1 || (call :fail "Не найден adb. Установите Android Platform Tools или укажите путь в переменной ADB" & exit /b 1)
+where %ADB% >nul 2>&1 || (call :fail "Не найден adb. Должна быть папка adb рядом со скриптом, или установите Android Platform Tools, или укажите путь к adb.exe в переменной ADB" & exit /b 1)
 where certutil >nul 2>&1 || (call :fail "Не найдена программа certutil" & exit /b 1)
 
 for %%c in (0 1) do (

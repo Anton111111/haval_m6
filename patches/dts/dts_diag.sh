@@ -1,18 +1,25 @@
 #!/bin/bash
-# Сбор журнала ядра (драйвер DSP AK7738) при слёте DTS и при его восстановлении.
+# Диагностика слёта DTS: журнал драйвера звукового процессора (AK7738) по сценариям.
 # Автор: телеграм @Middlegear
 # Соавтор: телеграм @TheManFromSaturn https://github.com/Anton111111
 #
 #   ./dts_diag.sh
 #
-# Этап 1 (switch): переключение медиа -> FM -> медиа, после которого DTS слетает.
-# Этап 2 (fix):    восстановление DTS (DTSFixer или смена сцены).
+# Скрипт по очереди предлагает сценарии (смена источника, кнопка MUTE, снятие mute
+# громкостью, ответ голосового ассистента, свой сценарий). Перед каждым он очищает
+# журналы на ГУ, говорит, что сделать, а после спрашивает, слетел ли DTS.
+# Любой сценарий можно пропустить.
+#
 # Результат: папка diag/dts-<дата-время>/ рядом со скриптом:
-#   switch.txt, fix.txt                  - строки драйвера DSP из журнала ядра
-#   switch_dmesg.txt, fix_dmesg.txt      - журнал ядра целиком
-#   switch_logcat.txt, fix_logcat.txt    - журнал Android целиком
-#   info.txt                             - сведения о ГУ и установленных APK
-# На ГУ ничего не устанавливается и не меняется, только очищаются журналы перед записью.
+#   info.txt                 - ГУ, прошивка, контрольные суммы установленных APK
+#   summary.txt              - сценарии, ответы «слетел ли DTS» и сводка по журналу
+#   NN-<сценарий>/dsp.txt    - строки драйвера DSP из журнала ядра
+#   NN-<сценарий>/dmesg.txt  - журнал ядра целиком
+#   NN-<сценарий>/logcat.txt - журнал Android целиком
+# Что смотреть в dsp.txt: set_mute_mode (mute/снятие mute), set_audio_channel
+# (смена канала), set_SRS_mode (режим DTS), set_digital_input_gain=22 и
+# set_analog_input_gain=24 (патч вернул усиление после снятия mute).
+# На ГУ ничего не устанавливается и не меняется, только очищаются журналы.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,14 +29,22 @@ DRIVER_RE='###|srs_mode|ak7738|AK7738|audio_dsp'
 fail() { printf '\nОШИБКА: %s\n' "$*" >&2; exit 1; }
 adb_cmd() { "$ADB" -s "$DEVICE" "$@"; }
 remote() { adb_cmd shell "$1" | tr -d '\r'; }
+step() { printf '\n========== %s ==========\n' "$1"; }
+read_key() {
+    local key=""
+    read -r -s -n 1 key </dev/tty || true
+    printf '%s' "$key"
+}
 wait_key() {
     printf '\n>>> %s' "$1"
-    read -r -s -n 1 </dev/tty || true
+    read_key >/dev/null
     printf '\n'
 }
-step() { printf '\n========== %s ==========\n' "$1"; }
+count() { grep -c -E "$1" "$2" 2>/dev/null || true; }
 
 command -v "$ADB" >/dev/null || fail "Не найден adb. Установите Android Platform Tools или укажите путь в переменной ADB"
+
+printf 'Диагностика слёта DTS (bye-bye-dts-fixer)\nАвтор: телеграм @Middlegear\nСоавтор: телеграм @TheManFromSaturn https://github.com/Anton111111\n'
 
 if [[ -n "${ANDROID_SERIAL:-}" ]]; then
     DEVICE="$ANDROID_SERIAL"
@@ -58,64 +73,109 @@ printf 'Устройство: %s\nРезультаты: %s\n' "$DEVICE" "$OUT"
              /system/app/SourceMngService/SourceMngService.apk; do
         printf '%s  %s\n' "$(remote "sha256sum '$p' 2>/dev/null" | awk '{print $1}')" "$p"
     done
-    printf 'DTSFixer: %s\n' "$(remote 'pm list packages com.anton111111.dtsfixer')"
+    for apk in "$SCRIPT_DIR/apps/AdayoSettingsService.apk" "$SCRIPT_DIR/apps/SourceMngService.apk"; do
+        [[ -f "$apk" ]] && printf '%s  %s (патч рядом со скриптом)\n' "$(shasum -a 256 "$apk" | awk '{print $1}')" "apps/$(basename "$apk")"
+    done
+    printf 'Приложения DTS/ассистента:\n%s\n' "$(remote 'pm list packages' | grep -i -E 'dts|misha|voice' || true)"
 } > "$OUT/info.txt"
-
-start_capture() {
-    adb_cmd shell 'dmesg -c > /dev/null' || fail "Не удалось очистить журнал ядра"
-    adb_cmd logcat -c || true
-}
-
-save_capture() {
-    local name="$1"
-    remote 'dmesg' > "$OUT/${name}_dmesg.txt"
-    adb_cmd logcat -d -v threadtime > "$OUT/${name}_logcat.txt" 2>/dev/null || true
-    grep -E "$DRIVER_RE" "$OUT/${name}_dmesg.txt" > "$OUT/$name.txt" || true
-    printf 'Сохранено: %s (строк драйвера: %s)\n' "$OUT/$name.txt" "$(wc -l < "$OUT/$name.txt" | tr -d ' ')"
-}
+printf 'Сценарий\tDTS слетел\tmute\tснятий mute\tсмен канала\tусиление 22/24\n' > "$OUT/summary.txt"
 
 step "Подготовка"
 cat <<'EOF'
-1. Включите на ГУ музыку с медиа (USB/флешка), громкость обычная.
-2. Выберите нужную сцену DTS (например «Театр») и убедитесь, что DTS сейчас
-   звучит нормально. Если нет, восстановите его привычным способом.
-3. Запомните, какая сцена выбрана: её нужно указать вместе с результатами.
+1. Включите музыку с медиа (USB/флешка или плеер ГУ), обычная громкость.
+2. Выберите сцену DTS, на которой бывает слёт (например «Театр»),
+   и убедитесь, что DTS сейчас звучит нормально.
+3. Дальше будет несколько сценариев. Перед каждым DTS должен звучать
+   нормально: если он слетел на прошлом шаге, восстановите его сменой
+   сцены на другую и обратно и только потом начинайте следующий.
 EOF
-wait_key "Когда медиа играет и DTS звучит нормально, нажмите любую клавишу, чтобы начать запись этапа 1"
+printf '\nКакая сцена DTS выбрана? Напишите и нажмите Enter: '
+read -r scene </dev/tty || scene=""
+printf 'Сцена DTS: %s\n' "$scene" >> "$OUT/info.txt"
 
-step "Этап 1 из 2: слёт DTS (switch.txt)"
-start_capture
-cat <<'EOF'
-Запись идёт. Сделайте на ГУ:
-1. Переключитесь с медиа на FM-радио.
-2. Подождите 5 секунд.
-3. Вернитесь на медиа.
-4. Подождите 5 секунд и убедитесь, что DTS слетел.
-   Если DTS не слетел, повторите шаги 1-3 ещё раз.
-Ничего больше не переключайте и DTS пока не восстанавливайте.
-EOF
-wait_key "Когда DTS слетел, нажмите любую клавишу, чтобы сохранить switch.txt и перейти к этапу 2"
-save_capture switch
+N=0
+run_scenario() {
+    local name="$1" title="$2" text="$3" key dir answer
+    N=$((N + 1))
+    dir="$OUT/$(printf '%02d' "$N")-$name"
+    step "Сценарий $N: $title"
+    printf '%s\n' "$text"
+    printf '\n>>> Enter - начать запись, s - пропустить сценарий: '
+    key="$(read_key)"
+    printf '\n'
+    if [[ "$key" == s || "$key" == S || "$key" == ы || "$key" == Ы ]]; then
+        printf '%s\tпропущен\n' "$title" >> "$OUT/summary.txt"
+        return
+    fi
+    adb_cmd shell 'dmesg -c > /dev/null' || fail "Не удалось очистить журнал ядра"
+    adb_cmd logcat -c || true
+    printf 'Запись идёт. Выполните действия выше.\n'
+    wait_key "Когда закончили и звук снова играет (или подождали 10 секунд), нажмите любую клавишу"
+    mkdir -p "$dir"
+    remote 'dmesg' > "$dir/dmesg.txt"
+    adb_cmd logcat -d -v threadtime > "$dir/logcat.txt" 2>/dev/null || true
+    grep -E "$DRIVER_RE" "$dir/dmesg.txt" > "$dir/dsp.txt" || true
+    answer=""
+    while [[ -z "$answer" ]]; do
+        printf '>>> DTS слетел? y - да, n - нет, ? - не понятно: '
+        key="$(read_key)"
+        printf '%s\n' "$key"
+        case "$key" in
+            y|Y|н|Н) answer="да" ;;
+            n|N|т|Т) answer="нет" ;;
+            '?'|',') answer="не понятно" ;;
+        esac
+    done
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$title" "$answer" \
+        "$(count 'set_mute_mode\(\): 12mute_mode=[12] ' "$dir/dsp.txt")" \
+        "$(count 'set_mute_mode\(\): 12mute_mode=0 ' "$dir/dsp.txt")" \
+        "$(count 'set_audio_channel\(\): channel=' "$dir/dsp.txt")" \
+        "$(count 'set_digital_input_gain\(\): digital_input_gain=22|set_analog_input_gain\(\): analog_input_gain=24' "$dir/dsp.txt")" >> "$OUT/summary.txt"
+    printf 'Сохранено: %s (строк драйвера: %s)\n' "$dir" "$(wc -l < "$dir/dsp.txt" | tr -d ' ')"
+    if [[ "$answer" == "да" ]]; then
+        printf 'Перед следующим сценарием восстановите DTS сменой сцены на другую и обратно.\n'
+    fi
+}
 
-step "Этап 2 из 2: восстановление DTS (fix.txt)"
-start_capture
-cat <<'EOF'
-Запись идёт. Сделайте на ГУ:
-1. Не переключая источник (медиа продолжает играть), восстановите DTS
-   тем способом, который обычно помогает: DTSFixer или смена сцены DTS
-   на другую и обратно.
-2. Подождите 5 секунд и убедитесь, что DTS снова звучит нормально.
-Больше ничего не переключайте.
-EOF
-wait_key "Когда DTS восстановился, нажмите любую клавишу, чтобы сохранить fix.txt и закончить"
-save_capture fix
+run_scenario source "Смена источника" \
+"Музыка с медиа играет, DTS звучит нормально.
+1. Переключитесь на FM-радио, подождите 5 секунд.
+2. Вернитесь на медиа, подождите 5 секунд и послушайте DTS."
+
+run_scenario mute-key "Кнопка MUTE" \
+"Музыка с медиа играет, DTS звучит нормально.
+1. Нажмите физическую кнопку MUTE, подождите 5 секунд.
+2. Нажмите MUTE ещё раз, подождите 5 секунд и послушайте DTS."
+
+run_scenario mute-volume "MUTE и снятие громкостью" \
+"Музыка с медиа играет, DTS звучит нормально.
+1. Нажмите физическую кнопку MUTE, подождите 5 секунд.
+2. Снимите mute поворотом громкости на одно деление вверх,
+   подождите 5 секунд и послушайте DTS."
+
+run_scenario assistant "Голосовой ассистент" \
+"Музыка с медиа играет, DTS звучит нормально.
+1. Вызовите голосового ассистента (Миша) и дайте команду, на которую он
+   отвечает голосом, например «который час».
+2. Дождитесь конца ответа и возврата музыки, подождите 5 секунд
+   и послушайте DTS."
+
+run_scenario assistant-fm "Голосовой ассистент на FM" \
+"Включите FM-радио, DTS звучит нормально.
+1. Вызовите голосового ассистента и дайте команду с голосовым ответом.
+2. Дождитесь конца ответа и возврата радио, подождите 5 секунд
+   и послушайте DTS."
+
+run_scenario other "Свой сценарий" \
+"Если DTS слетает в какой-то другой ситуации, повторите её сейчас.
+Потом в сообщении опишите, что именно делали."
 
 step "Готово"
+column -t -s $'\t' "$OUT/summary.txt" 2>/dev/null || cat "$OUT/summary.txt"
 cat <<EOF
+
 Все файлы в папке:
   $OUT
-Пришлите эту папку целиком и напишите:
-  - какая сцена DTS была выбрана;
-  - каким способом восстанавливали DTS на этапе 2;
-  - слетел ли DTS на этапе 1 с первого раза.
+Пришлите эту папку целиком (можно заархивировать) и напишите, что делали
+в «своём сценарии», если он был.
 EOF
