@@ -4,6 +4,7 @@ rem install and roll back both APKs at once, no DTSFixer needed.
 rem Author: Telegram @Middlegear
 rem Co-author: Telegram @TheManFromSaturn https://github.com/Anton111111
 rem
+rem   bye-bye-dts-fixer.bat           menu: pick an action by number (also on double-click)
 rem   bye-bye-dts-fixer.bat status
 rem   bye-bye-dts-fixer.bat install
 rem   bye-bye-dts-fixer.bat rollback
@@ -20,8 +21,11 @@ for /f "tokens=2 delims=:" %%a in ('chcp') do set "OLDCP=%%a"
 set "OLDCP=%OLDCP: =%"
 set "OLDCP=%OLDCP:.=%"
 chcp 65001 >nul
+set "ADB_OUT=%TEMP%\bye-bye-dts-fixer-adb-out.txt"
+set "ADB_ERR=%TEMP%\bye-bye-dts-fixer-adb-err.txt"
 call :main %*
 set "RC=%ERRORLEVEL%"
+del "%ADB_OUT%" "%ADB_ERR%" >nul 2>&1
 if defined OLDCP chcp %OLDCP% >nul
 exit /b %RC%
 
@@ -31,6 +35,51 @@ echo bye-bye-dts-fixer: патч звука DTS для Haval M6 (Adayo 07.00)
 echo Автор: телеграм @Middlegear
 echo Соавтор: телеграм @TheManFromSaturn https://github.com/Anton111111
 echo.
+if "%~1"=="" goto menu
+if not "%~2"=="" goto usage
+if /i not "%~1"=="status" if /i not "%~1"=="install" if /i not "%~1"=="rollback" goto usage
+call :run %~1
+exit /b
+
+rem ======================= Menu =======================
+
+:menu
+echo.
+echo ==============================================
+echo  Выберите действие
+echo ==============================================
+echo   1. Проверить состояние (ничего не меняет)
+echo   2. Установить патч
+echo   3. Откатить патч (вернуть сохранённые APK)
+echo   0. Выход
+echo.
+set "CHOICE="
+set /p "CHOICE=Номер: "
+if not defined CHOICE exit /b 0
+set "CHOICE=!CHOICE: =!"
+if "!CHOICE!"=="0" exit /b 0
+if "!CHOICE!"=="1" call :menu_run status & goto menu
+if "!CHOICE!"=="2" call :menu_run install & goto menu
+if "!CHOICE!"=="3" call :menu_run rollback & goto menu
+echo Нет пункта !CHOICE!.
+goto menu
+
+rem One action from the menu: an error does not close the window
+:menu_run
+call :run %1
+if errorlevel 1 (
+    echo.
+    echo Действие не выполнено.
+)
+echo.
+set "DUMMY="
+set /p "DUMMY=Нажмите Enter, чтобы вернуться в меню... "
+exit /b 0
+
+rem ======================= One action: status, install or rollback =======================
+
+:run
+setlocal EnableDelayedExpansion
 rem adb: from the ADB variable (path to adb.exe), else adb\adb.exe next to this script, else from PATH
 set "ADB_EXE="
 set "ADB_PATH="
@@ -41,8 +90,6 @@ if defined ADB_EXE for %%F in ("!ADB_EXE!") do set "PATH=%%~dpF;!PATH!"
 if defined ADB_EXE set "ADB=adb"
 if not defined ADB set "ADB=adb"
 set "ACTION=%~1"
-if not "%~2"=="" goto usage
-if /i not "%ACTION%"=="status" if /i not "%ACTION%"=="install" if /i not "%ACTION%"=="rollback" goto usage
 
 set "APK_DIR=!SCRIPT_DIR!apps"
 set "STAGE_DIR=/data/local/tmp/haval-m6-staging"
@@ -71,17 +118,19 @@ if defined ANDROID_SERIAL (
 ) else (
     set "DEVICE="
     set /a DEVICE_COUNT=0
-    for /f "skip=1 tokens=1,2" %%a in ('%ADB% devices') do (
+    call :adb devices
+    for /f "usebackq skip=1 tokens=1,2" %%a in ("!ADB_OUT!") do (
         if "%%b"=="device" (
             set /a DEVICE_COUNT+=1
             set "DEVICE=%%a"
+            set "DEV_!DEVICE_COUNT!=%%a"
         )
     )
     if !DEVICE_COUNT! EQU 0 call :fail "ГУ не найдено. Проверьте кабель и что ADB включён на ГУ" & exit /b 1
-    if !DEVICE_COUNT! GTR 1 call :fail "Подключено несколько устройств. Укажите нужное в переменной ANDROID_SERIAL" & exit /b 1
+    if !DEVICE_COUNT! GTR 1 call :choose_device || exit /b 1
 )
-%ADB% -s %DEVICE% root >nul
-%ADB% -s %DEVICE% wait-for-device
+call :adb -s %DEVICE% root
+call :adb -s %DEVICE% wait-for-device
 call :remote_line UID "id -u"
 if not "!UID!"=="0" call :fail "Нужны права root, adb root не сработал" & exit /b 1
 echo Устройство: %DEVICE%
@@ -143,7 +192,7 @@ for %%c in (0 1) do (
 )
 
 rem 3. Replace in /system
-%ADB% -s %DEVICE% remount >nul || (call :fail "Не удалось открыть /system для записи, remount. Ничего не заменено" & exit /b 1)
+call :adb -s %DEVICE% remount || (call :fail "Не удалось открыть /system для записи, remount. Ничего не заменено" & exit /b 1)
 call :remote_exists HAS_RESTORECON "/system/bin/restorecon"
 if not "!HAS_RESTORECON!"=="yes" call :fail "На ГУ нет restorecon. Ничего не заменено" & exit /b 1
 for %%c in (0 1) do (
@@ -158,29 +207,63 @@ for %%c in (0 1) do (
     )
 )
 echo Перезагружаю ГУ.
-%ADB% -s %DEVICE% reboot
+call :adb -s %DEVICE% reboot
 exit /b 0
 
 rem ======================= Subroutines =======================
 
 :usage
-echo Использование: %SELF% status ^| install ^| rollback
+echo Использование: %SELF% [status ^| install ^| rollback]
+echo Без аргумента откроется меню.
 exit /b 1
+
+rem Several devices connected: list them and let the user pick one -> DEVICE
+:choose_device
+echo Подключено несколько устройств:
+for /l %%i in (1,1,!DEVICE_COUNT!) do call :print_device %%i
+set "DEV_N="
+set /p "DEV_N=Номер устройства: "
+if not defined DEV_N call :fail "Отменено" & exit /b 1
+set "DEVICE="
+for /l %%i in (1,1,!DEVICE_COUNT!) do if "!DEV_N!"=="%%i" set "DEVICE=!DEV_%%i!"
+if not defined DEVICE call :fail "Нет устройства с номером !DEV_N!" & exit /b 1
+exit /b 0
+
+:print_device
+set "PD_SERIAL=!DEV_%~1!"
+set "PD_MODEL="
+call :adb -s %PD_SERIAL% shell getprop ro.product.model
+for /f "usebackq delims=" %%M in ("!ADB_OUT!") do set "PD_MODEL=%%M"
+echo   %~1. !PD_SERIAL! !PD_MODEL!
+exit /b 0
 
 :fail
 echo ОШИБКА: %~1 1>&2
 exit /b 1
 
+rem Run adb with the given arguments. Shows the command ("> adb ..."), its output ("  | ...")
+rem and errors ("  ! ..."). The output stays in ADB_OUT for parsing; errorlevel is adb's exit code.
+:adb
+echo ^> adb %*
+%ADB% %* >"%ADB_OUT%" 2>"%ADB_ERR%"
+set "ADB_RC=%ERRORLEVEL%"
+for /f "usebackq delims=" %%O in ("%ADB_OUT%") do echo   ^| %%O
+for /f "usebackq delims=" %%O in ("%ADB_ERR%") do echo   ^^! %%O
+if not "%ADB_RC%"=="0" echo   (код выхода %ADB_RC%)
+exit /b %ADB_RC%
+
 rem Last output line of a device command -> %1
 :remote_line
 set "%~1="
-for /f "usebackq delims=" %%L in (`%ADB% -s %DEVICE% shell "%~2"`) do set "%~1=%%L"
+call :adb -s %DEVICE% shell "%~2"
+for /f "usebackq delims=" %%L in ("!ADB_OUT!") do set "%~1=%%L"
 exit /b 0
 
 rem SHA-256 of a device file -> %1
 :remote_hash
 set "%~1="
-for /f "usebackq tokens=1" %%H in (`%ADB% -s %DEVICE% shell "sha256sum %~2 2>/dev/null"`) do set "%~1=%%H"
+call :adb -s %DEVICE% shell "sha256sum %~2 2>/dev/null"
+for /f "usebackq tokens=1" %%H in ("!ADB_OUT!") do set "%~1=%%H"
 set "RH_VALUE=!%~1!"
 if not defined RH_VALUE call :fail "Не удалось посчитать контрольную сумму файла на ГУ: %~2" & exit /b 1
 if not "!RH_VALUE:~64!"=="" call :fail "Не удалось посчитать контрольную сумму файла на ГУ: %~2" & exit /b 1
@@ -190,7 +273,8 @@ exit /b 0
 rem yes if the path exists on the device -> %1
 :remote_exists
 set "%~1="
-for /f "usebackq tokens=1" %%R in (`%ADB% -s %DEVICE% shell "if [ -e %~2 ]; then echo yes; fi"`) do set "%~1=%%R"
+call :adb -s %DEVICE% shell "if [ -e %~2 ]; then echo yes; fi"
+for /f "usebackq tokens=1" %%R in ("!ADB_OUT!") do set "%~1=%%R"
 exit /b 0
 
 rem SHA-256 of a local file, without spaces -> %1
@@ -287,15 +371,15 @@ set "C=%~1"
 set "BD=!BDIR_%C%!"
 set "H=!CURRENT_%C%!"
 set "LD=!LDIR_%C%!"
-%ADB% -s %DEVICE% shell "mkdir -p -m 700 !BD!; cp !TARGET_%C%! !BD!/backup.apk.tmp; chmod 600 !BD!/backup.apk.tmp"
+call :adb -s %DEVICE% shell "mkdir -p -m 700 !BD!; cp !TARGET_%C%! !BD!/backup.apk.tmp; chmod 600 !BD!/backup.apk.tmp"
 call :remote_hash MB_TMP "!BD!/backup.apk.tmp" || exit /b 1
 if /i not "!MB_TMP!"=="!H!" call :fail "Не удалось сохранить копию !COMP_%C%! на ГУ. Ничего не заменено" & exit /b 1
-%ADB% -s %DEVICE% shell "echo !H! > !BD!/backup.sha256; echo !TARGET_%C%! > !BD!/backup.path; mv !BD!/backup.apk.tmp !BD!/backup.apk"
+call :adb -s %DEVICE% shell "echo !H! > !BD!/backup.sha256; echo !TARGET_%C%! > !BD!/backup.path; mv !BD!/backup.apk.tmp !BD!/backup.apk"
 call :backup_valid %C%
 if not "!BACKUP_OK!"=="yes" call :fail "Копия !COMP_%C%! на ГУ не прошла проверку. Ничего не заменено" & exit /b 1
 if not exist "!LD!" mkdir "!LD!"
 if not exist "!LD!\!H!.apk" (
-    %ADB% -s %DEVICE% pull !BD!/backup.apk "!LD!\!H!.apk.tmp" >nul || (call :fail "Не удалось сохранить копию на компьютер. Ничего не заменено" & exit /b 1)
+    call :adb -s %DEVICE% pull !BD!/backup.apk "!LD!\!H!.apk.tmp" || (call :fail "Не удалось сохранить копию на компьютер. Ничего не заменено" & exit /b 1)
     call :local_hash MB_PULLED "!LD!\!H!.apk.tmp"
     if /i not "!MB_PULLED!"=="!H!" call :fail "Не удалось сохранить копию !COMP_%C%! на компьютер. Ничего не заменено" & exit /b 1
     move /y "!LD!\!H!.apk.tmp" "!LD!\!H!.apk" >nul
@@ -308,13 +392,13 @@ rem Copy the file for component %1 to <stage dir>/<component>.apk and verify it
 :stage
 set "C=%~1"
 set "SF=!STAGE_DIR!/!COMP_%C%!.apk"
-%ADB% -s %DEVICE% shell "mkdir -p -m 700 !STAGE_DIR!"
+call :adb -s %DEVICE% shell "mkdir -p -m 700 !STAGE_DIR!"
 if "!SOURCE_%C%!"=="patch" (
-    %ADB% -s %DEVICE% push "!APK_DIR!\!APKNAME_%C%!" !SF! >nul || (call :fail "Не удалось скопировать файл на ГУ. Ничего не заменено" & exit /b 1)
+    call :adb -s %DEVICE% push "!APK_DIR!\!APKNAME_%C%!" !SF! || (call :fail "Не удалось скопировать файл на ГУ. Ничего не заменено" & exit /b 1)
 ) else if "!SOURCE_%C%!"=="device" (
-    %ADB% -s %DEVICE% shell "cp !BDIR_%C%!/backup.apk !SF!"
+    call :adb -s %DEVICE% shell "cp !BDIR_%C%!/backup.apk !SF!"
 ) else (
-    %ADB% -s %DEVICE% push "!LDIR_%C%!\!DESIRED_%C%!.apk" !SF! >nul || (call :fail "Не удалось скопировать файл на ГУ. Ничего не заменено" & exit /b 1)
+    call :adb -s %DEVICE% push "!LDIR_%C%!\!DESIRED_%C%!.apk" !SF! || (call :fail "Не удалось скопировать файл на ГУ. Ничего не заменено" & exit /b 1)
 )
 call :remote_hash ST_HASH "!SF!" || exit /b 1
 if /i not "!ST_HASH!"=="!DESIRED_%C%!" call :fail "Файл !COMP_%C%! скопировался на ГУ с ошибкой. Ничего не заменено" & exit /b 1
@@ -325,12 +409,12 @@ rem Replace the system APK of component %1 with the staged file
 set "C=%~1"
 set "T=!TARGET_%C%!"
 set "S=!STAGE_DIR!/!COMP_%C%!.apk"
-%ADB% -s %DEVICE% shell "cp !S! !T!.new; chown 0:0 !T!.new; chmod 644 !T!.new; restorecon !T!.new"
+call :adb -s %DEVICE% shell "cp !S! !T!.new; chown 0:0 !T!.new; chmod 644 !T!.new; restorecon !T!.new"
 call :remote_hash RP_NEW "!T!.new" || exit /b 1
-if /i not "!RP_NEW!"=="!DESIRED_%C%!" call :fail "Ошибка записи !COMP_%C%! в /system. НЕ перезагружайте ГУ, выполните rollback" & exit /b 1
-%ADB% -s %DEVICE% shell "mv !T!.new !T!; restorecon !T!"
+if /i not "!RP_NEW!"=="!DESIRED_%C%!" call :fail "Ошибка записи !COMP_%C%! в /system. НЕ перезагружайте ГУ, выполните откат" & exit /b 1
+call :adb -s %DEVICE% shell "mv !T!.new !T!; restorecon !T!"
 call :remote_hash RP_FINAL "!T!" || exit /b 1
-if /i not "!RP_FINAL!"=="!DESIRED_%C%!" call :fail "Проверка !COMP_%C%! после замены не прошла. НЕ перезагружайте ГУ, выполните rollback" & exit /b 1
-%ADB% -s %DEVICE% shell "rm -f !S!"
+if /i not "!RP_FINAL!"=="!DESIRED_%C%!" call :fail "Проверка !COMP_%C%! после замены не прошла. НЕ перезагружайте ГУ, выполните откат" & exit /b 1
+call :adb -s %DEVICE% shell "rm -f !S!"
 echo !COMP_%C%! заменён и проверен.
 exit /b 0
